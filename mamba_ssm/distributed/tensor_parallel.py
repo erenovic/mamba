@@ -1,15 +1,12 @@
 # Copyright (c) 2024, Tri Dao.
 # The TensorParallel linear modules are inspired by https://github.com/NVIDIA/apex/blob/master/apex/transformer/tensor_parallel/layers.py
-from typing import Optional
 
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+from einops import rearrange
 from torch import Tensor
 from torch.distributed import ProcessGroup
-from mamba_ssm.utils.torch import custom_bwd, custom_fwd
-
-from einops import rearrange
 
 from mamba_ssm.distributed.distributed_utils import (
     all_gather_raw,
@@ -18,6 +15,7 @@ from mamba_ssm.distributed.distributed_utils import (
     reduce_scatter,
     reduce_scatter_raw,
 )
+from mamba_ssm.utils.torch import custom_bwd, custom_fwd
 
 
 class ParallelLinearFunc(torch.autograd.Function):
@@ -101,8 +99,8 @@ class ParallelLinearFunc(torch.autograd.Function):
 def parallel_linear_func(
     x: Tensor,
     weight: Tensor,
-    bias: Optional[Tensor] = None,
-    process_group: Optional[ProcessGroup] = None,
+    bias: Tensor | None = None,
+    process_group: ProcessGroup | None = None,
     sequence_parallel: bool = True,
 ):
     return ParallelLinearFunc.apply(x, weight, bias, process_group, sequence_parallel)
@@ -287,9 +285,9 @@ class ParallelEmbeddings(nn.Module):
             else:
                 partition_dim = self.position_embeddings.embedding_dim
                 rank = torch.distributed.get_rank(self.process_group)
-                embeddings[
-                    ..., rank * partition_dim : (rank + 1) * partition_dim
-                ] += position_embeddings
+                embeddings[..., rank * partition_dim : (rank + 1) * partition_dim] += (
+                    position_embeddings
+                )
         if combine_batch_seqlen_dim:
             embeddings = rearrange(embeddings, "b s d -> (b s) d")
         reduce_fn = reduce_scatter if self.sequence_parallel else all_reduce
