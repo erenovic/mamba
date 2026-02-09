@@ -167,14 +167,33 @@ class Mamba2(nn.Module, PyTorchModelHubMixin):
                 **factory_kwargs,
             )
 
-    def forward(self, u, seqlen=None, seq_idx=None, cu_seqlens=None, inference_params=None):
+    def forward(
+        self,
+        u,
+        seqlen=None,
+        seq_idx=None,
+        cu_seqlens=None,
+        inference_params=None,
+        query_state_timestamps: list[int] | None = None,
+    ):
         """
         u: (batch, seqlen, hidden_dim) if seqlen=None.
             If seqlen is not None, u is (batch * seqlen, hidden_dim). This is so that when we
             split u during sequence parallel, we split the batch * seqlen dimension
             (in case batch is small).
-        Returns: same shape as u
+        query_state_timestamps: optional list of 0-indexed sequence positions
+            at which to capture the SSM recurrent state.  When provided the
+            non-fused code path is used and the sequence is processed in
+            segments so that each query timestamp coincides with a segment
+            boundary whose ``final_state`` is captured.  Total work is still
+            O(L).  The returned states tensor has shape
+            ``(batch, len(timestamps), nheads, headdim, d_state)``
+            and is fully differentiable.
+        Returns: same shape as u, or ``(out, ssm_states)`` when
+            *query_state_timestamps* is not None.
         """
+        return_states = query_state_timestamps is not None and len(query_state_timestamps) > 0
+
         seqlen_og = seqlen
         if seqlen is None:
             batch, seqlen, dim = u.shape
@@ -184,6 +203,7 @@ class Mamba2(nn.Module, PyTorchModelHubMixin):
 
         conv_state, ssm_state = None, None
         if inference_params is not None:
+            assert not return_states, "query_state_timestamps is not supported for inference_params"
             inference_batch = cu_seqlens.shape[0] - 1 if cu_seqlens is not None else batch
             conv_state, ssm_state = self._get_states_from_cache(inference_params, inference_batch)
             if inference_params.seqlen_offset > 0:
@@ -199,7 +219,9 @@ class Mamba2(nn.Module, PyTorchModelHubMixin):
         dt_limit_kwargs = (
             {} if self.dt_limit == (0.0, float("inf")) else {"dt_limit": self.dt_limit}
         )
-        if self.use_mem_eff_path and inference_params is None:
+
+        # ---- Fused path: only when NOT extracting intermediate SSM states --
+        if self.use_mem_eff_path and inference_params is None and not return_states:
             out = mamba_split_conv1d_scan_combined(
                 zxbcdt,
                 rearrange(self.conv1d.weight, "d 1 w -> d w"),
@@ -225,6 +247,8 @@ class Mamba2(nn.Module, PyTorchModelHubMixin):
                 reduce_fn = reduce_scatter if self.sequence_parallel else all_reduce
                 out = reduce_fn(out, self.process_group)
         else:
+            # TODO: This is probably inefficient for training.
+            # ---- Non-fused path (also used when extracting SSM states) -----
             d_mlp = (
                 zxbcdt.shape[-1] - 2 * self.d_ssm - 2 * self.ngroups * self.d_state - self.nheads
             ) // 2
@@ -264,7 +288,7 @@ class Mamba2(nn.Module, PyTorchModelHubMixin):
                 )  # (B, L, self.d_ssm + 2 * ngroups * d_state)
             else:
                 xBC = causal_conv1d_fn(
-                    xBC.transpose(1, 2),
+                    xBC.transpose(1, 2).contiguous(),
                     rearrange(self.conv1d.weight, "d 1 w -> d w"),
                     bias=self.conv1d.bias,
                     activation=self.activation,
@@ -273,32 +297,100 @@ class Mamba2(nn.Module, PyTorchModelHubMixin):
             x, B, C = torch.split(
                 xBC, [self.d_ssm, self.ngroups * self.d_state, self.ngroups * self.d_state], dim=-1
             )
-            y = mamba_chunk_scan_combined(
-                rearrange(x, "b l (h p) -> b l h p", p=self.headdim),
-                dt,
-                A,
-                rearrange(B, "b l (g n) -> b l g n", g=self.ngroups),
-                rearrange(C, "b l (g n) -> b l g n", g=self.ngroups),
-                chunk_size=self.chunk_size,
-                D=rearrange(self.D, "(h p) -> h p", p=self.headdim) if self.D_has_hdim else self.D,
-                z=rearrange(z, "b l (h p) -> b l h p", p=self.headdim)
-                if not self.rmsnorm
-                else None,
-                dt_bias=self.dt_bias,
-                dt_softplus=True,
-                seq_idx=seq_idx,
-                cu_seqlens=cu_seqlens,
-                **dt_limit_kwargs,
-                return_final_states=ssm_state is not None,
-                return_varlen_states=cu_seqlens is not None and inference_params is not None,
-            )
-            if ssm_state is not None:
-                y, last_state, *rest = y
-                if cu_seqlens is None:
-                    ssm_state.copy_(last_state)
-                else:
-                    varlen_states = rest[0]
-                    ssm_state.copy_(varlen_states)
+
+            # Common rearranges for the chunk scan
+            D_val = rearrange(self.D, "(h p) -> h p", p=self.headdim) if self.D_has_hdim else self.D
+
+            if not return_states:
+                # ---------- Normal single-pass chunk scan -------------------
+                y = mamba_chunk_scan_combined(
+                    rearrange(x, "b l (h p) -> b l h p", p=self.headdim),
+                    dt,
+                    A,
+                    rearrange(B, "b l (g n) -> b l g n", g=self.ngroups),
+                    rearrange(C, "b l (g n) -> b l g n", g=self.ngroups),
+                    chunk_size=self.chunk_size,
+                    D=D_val,
+                    z=rearrange(z, "b l (h p) -> b l h p", p=self.headdim)
+                    if not self.rmsnorm
+                    else None,
+                    dt_bias=self.dt_bias,
+                    dt_softplus=True,
+                    seq_idx=seq_idx,
+                    cu_seqlens=cu_seqlens,
+                    **dt_limit_kwargs,
+                    return_final_states=ssm_state is not None,
+                    return_varlen_states=cu_seqlens is not None and inference_params is not None,
+                )
+                if ssm_state is not None:
+                    y, last_state, *rest = y
+                    if cu_seqlens is None:
+                        ssm_state.copy_(last_state)
+                    else:
+                        varlen_states = rest[0]
+                        ssm_state.copy_(varlen_states)
+            else:
+                # ---------- Segmented chunk scan for intermediate states ----
+                # Split the sequence at each query timestamp so that the
+                # ``final_state`` of each segment is the SSM state right
+                # after processing that timestamp.  Segments are chained
+                # via ``initial_states`` so total work remains O(L).
+                x_r = rearrange(x, "b l (h p) -> b l h p", p=self.headdim)
+                B_r = rearrange(B, "b l (g n) -> b l g n", g=self.ngroups)
+                C_r = rearrange(C, "b l (g n) -> b l g n", g=self.ngroups)
+                z_r = (
+                    rearrange(z, "b l (h p) -> b l h p", p=self.headdim)
+                    if not self.rmsnorm
+                    else None
+                )
+
+                timestamps = sorted(set(query_state_timestamps))
+                # Segment boundaries: each query timestamp t produces a
+                # segment that ends right after position t (i.e. [start, t+1)).
+                boundaries = [0] + [t + 1 for t in timestamps]
+                if boundaries[-1] < seqlen:
+                    boundaries.append(seqlen)
+
+                y_parts: list[torch.Tensor] = []
+                queried: list[torch.Tensor] = []
+                init_st: torch.Tensor | None = None
+
+                for seg_i in range(len(boundaries) - 1):
+                    s, e = boundaries[seg_i], boundaries[seg_i + 1]
+                    if s >= e:
+                        # Degenerate empty segment (duplicate timestamps) —
+                        # just re-use the previous state.
+                        if seg_i < len(timestamps):
+                            queried.append(init_st)
+                        continue
+
+                    seg_result = mamba_chunk_scan_combined(
+                        x_r[:, s:e],
+                        dt[:, s:e],
+                        A,
+                        B_r[:, s:e],
+                        C_r[:, s:e],
+                        chunk_size=self.chunk_size,
+                        D=D_val,
+                        z=z_r[:, s:e] if z_r is not None else None,
+                        dt_bias=self.dt_bias,
+                        dt_softplus=True,
+                        initial_states=init_st,
+                        return_final_states=True,
+                        **dt_limit_kwargs,
+                    )
+                    seg_y, seg_state = seg_result[0], seg_result[1]
+                    y_parts.append(seg_y)
+                    init_st = seg_state
+
+                    # Capture state when this segment ends at a query timestamp
+                    if seg_i < len(timestamps):
+                        queried.append(seg_state)
+
+                y = torch.cat(y_parts, dim=1)
+                ssm_states_out = torch.stack(queried, dim=1)
+                # ssm_states_out: (B, Q, nheads, headdim, d_state)
+
             y = rearrange(y, "b l h p -> b l (h p)")
             if self.rmsnorm:
                 y = self.norm(y, z)
@@ -307,6 +399,9 @@ class Mamba2(nn.Module, PyTorchModelHubMixin):
             if seqlen_og is not None:
                 y = rearrange(y, "b l d -> (b l) d")
             out = self.out_proj(y)
+
+        if return_states:
+            return out, ssm_states_out
         return out
 
     def step(self, hidden_states, conv_state, ssm_state):
