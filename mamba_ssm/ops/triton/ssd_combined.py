@@ -83,9 +83,7 @@ def ensure_stride(inp):
     stride(1) equal to channels, by making the returned tensor contiguous, if inp.stride(1) is not
     already a multiple of 8.
     """
-    assert inp.shape[2] % 8 == 0, (
-        "Number of convolution channels is required to be a multiple of 8."
-    )
+    assert inp.shape[2] % 8 == 0, "Number of convolution channels is required to be a multiple of 8."
     return inp if inp.stride(1) % 8 == 0 else inp.contiguous()
 
 
@@ -240,15 +238,9 @@ def _chunk_scan_chunk_state_bwd_dx_kernel(
     pid_n = tl.program_id(axis=0) % num_pid_n
     x_ptr += pid_b * stride_x_batch + pid_c * chunk_size * stride_x_seqlen + pid_h * stride_x_head
     cb_ptr += (
-        pid_b * stride_cb_batch
-        + pid_c * stride_cb_chunk
-        + (pid_h // nheads_ngroups_ratio) * stride_cb_head
+        pid_b * stride_cb_batch + pid_c * stride_cb_chunk + (pid_h // nheads_ngroups_ratio) * stride_cb_head
     )
-    dout_ptr += (
-        pid_b * stride_dout_batch
-        + pid_c * chunk_size * stride_dout_seqlen
-        + pid_h * stride_dout_head
-    )
+    dout_ptr += pid_b * stride_dout_batch + pid_c * chunk_size * stride_dout_seqlen + pid_h * stride_dout_head
     dt_ptr += pid_b * stride_dt_batch + pid_c * stride_dt_chunk + pid_h * stride_dt_head
     ddt_ptr += (
         pid_b * stride_ddt_batch
@@ -256,17 +248,13 @@ def _chunk_scan_chunk_state_bwd_dx_kernel(
         + pid_h * stride_ddt_head
         + pid_n * stride_ddt_tile
     )
-    dA_cumsum_ptr += (
-        pid_b * stride_dA_cs_batch + pid_c * stride_dA_cs_chunk + pid_h * stride_dA_cs_head
-    )
+    dA_cumsum_ptr += pid_b * stride_dA_cs_batch + pid_c * stride_dA_cs_chunk + pid_h * stride_dA_cs_head
     b_ptr += (
         pid_b * stride_b_batch
         + pid_c * chunk_size * stride_b_seqlen
         + (pid_h // nheads_ngroups_ratio) * stride_b_head
     )
-    dstates_ptr += (
-        pid_b * stride_dstates_batch + pid_c * stride_dstates_chunk + pid_h * stride_dstates_head
-    )
+    dstates_ptr += pid_b * stride_dstates_batch + pid_c * stride_dstates_chunk + pid_h * stride_dstates_head
     if HAS_SEQ_IDX:
         seq_idx_ptr += pid_b * stride_seq_idx_batch + pid_c * chunk_size * stride_seq_idx_seqlen
 
@@ -291,9 +279,7 @@ def _chunk_scan_chunk_state_bwd_dx_kernel(
         )
         seq_idx_last = tl.load(seq_idx_ptr + (chunk_size_limit - 1) * stride_seq_idx_seqlen)
         # scale = tl.where(seq_idx_m == seq_idx_last, tl.exp(dA_cs_last - dA_cs_m), 0.0)
-        scale = tl.where(
-            seq_idx_m == seq_idx_last, tl.exp(tl.minimum((dA_cs_last - dA_cs_m), 0.0)), 0.0
-        )
+        scale = tl.where(seq_idx_m == seq_idx_last, tl.exp(tl.minimum((dA_cs_last - dA_cs_m), 0.0)), 0.0)
     # Might be faster to just do 1 iteration with larger BLOCK_SIZE_K, up to block size 128
     # However, we're getting error with the Triton compiler 2.1.0 for that code path:
     # Unexpected mma -> mma layout conversion
@@ -344,9 +330,7 @@ def _chunk_scan_chunk_state_bwd_dx_kernel(
 
     offs_k = tl.arange(0, BLOCK_SIZE_K)
     cb_ptrs = cb_ptr + (offs_m[:, None] * stride_cb_csize_m + offs_k[None, :] * stride_cb_csize_k)
-    dout_ptrs = dout_ptr + (
-        offs_k[:, None] * stride_dout_seqlen + offs_n[None, :] * stride_dout_hdim
-    )
+    dout_ptrs = dout_ptr + (offs_k[:, None] * stride_dout_seqlen + offs_n[None, :] * stride_dout_hdim)
     dA_cumsum_ptrs = dA_cumsum_ptr + offs_k * stride_dA_cs_csize
     K_MAX = chunk_size_limit
     K_MIN = pid_m * BLOCK_SIZE_M
@@ -356,12 +340,8 @@ def _chunk_scan_chunk_state_bwd_dx_kernel(
     for k in range(K_MIN, K_MAX, BLOCK_SIZE_K):
         k = tl.multiple_of(k, BLOCK_SIZE_K)
         # For some reason setting mask to (offs_m[:, None] < chunk_size_limit) is much slower
-        cb = tl.load(
-            cb_ptrs, mask=(offs_m[:, None] < chunk_size) & (offs_k[None, :] < K_MAX - k), other=0.0
-        )
-        dout = tl.load(
-            dout_ptrs, mask=(offs_k[:, None] < K_MAX - k) & (offs_n[None, :] < hdim), other=0.0
-        )
+        cb = tl.load(cb_ptrs, mask=(offs_m[:, None] < chunk_size) & (offs_k[None, :] < K_MAX - k), other=0.0)
+        dout = tl.load(dout_ptrs, mask=(offs_k[:, None] < K_MAX - k) & (offs_n[None, :] < hdim), other=0.0)
         dA_cs_k = tl.load(dA_cumsum_ptrs, mask=offs_k < K_MAX - k, other=0.0).to(tl.float32)
         # cb *= tl.exp(dA_cs_k[None, :] - dA_cs_m[:, None])
         cb *= tl.exp(tl.minimum((dA_cs_k[None, :] - dA_cs_m[:, None]), 0.0))
@@ -382,32 +362,26 @@ def _chunk_scan_chunk_state_bwd_dx_kernel(
     dt_ptrs = dt_ptr + offs_m * stride_dt_csize
     dt_m = tl.load(dt_ptrs, mask=offs_m < chunk_size_limit, other=0.0).to(tl.float32)
     dx = acc * dt_m[:, None]
-    dx_ptr += (
-        pid_b * stride_dx_batch + pid_c * chunk_size * stride_dx_seqlen + pid_h * stride_dx_head
-    )
+    dx_ptr += pid_b * stride_dx_batch + pid_c * chunk_size * stride_dx_seqlen + pid_h * stride_dx_head
     dx_ptrs = dx_ptr + (offs_m[:, None] * stride_dx_seqlen + offs_n[None, :] * stride_dx_hdim)
     if HAS_D:
-        dout_res_ptrs = dout_ptr + (
-            offs_m[:, None] * stride_dout_seqlen + offs_n[None, :] * stride_dout_hdim
-        )
+        dout_res_ptrs = dout_ptr + (offs_m[:, None] * stride_dout_seqlen + offs_n[None, :] * stride_dout_hdim)
         dout_res = tl.load(
             dout_res_ptrs,
             mask=(offs_m[:, None] < chunk_size_limit) & (offs_n[None, :] < hdim),
             other=0.0,
         ).to(tl.float32)
         if D_HAS_HDIM:
-            D = tl.load(D_ptr + pid_h * stride_D_head + offs_n, mask=offs_n < hdim, other=0.0).to(
-                tl.float32
-            )
+            D = tl.load(D_ptr + pid_h * stride_D_head + offs_n, mask=offs_n < hdim, other=0.0).to(tl.float32)
         else:
             D = tl.load(D_ptr + pid_h * stride_D_head).to(tl.float32)
         dx += dout_res * D
     tl.store(dx_ptrs, dx, mask=(offs_m[:, None] < chunk_size_limit) & (offs_n[None, :] < hdim))
 
     x_ptrs = x_ptr + (offs_m[:, None] * stride_x_seqlen + offs_n[None, :] * stride_x_hdim)
-    x = tl.load(
-        x_ptrs, mask=(offs_m[:, None] < chunk_size_limit) & (offs_n[None, :] < hdim), other=0.0
-    ).to(tl.float32)
+    x = tl.load(x_ptrs, mask=(offs_m[:, None] < chunk_size_limit) & (offs_n[None, :] < hdim), other=0.0).to(
+        tl.float32
+    )
     if HAS_D:
         dD_ptr += (
             pid_b * stride_dD_batch
@@ -438,9 +412,7 @@ _CHUNK_SCAN_CHUNK_STATE_BWD_DX_MIN_BLOCK_N = min(
 )
 
 
-def _chunk_scan_chunk_state_bwd_dx(
-    x, dt, dA_cumsum, B, CB, dout, dstates, D=None, seq_idx=None, dx=None
-):
+def _chunk_scan_chunk_state_bwd_dx(x, dt, dA_cumsum, B, CB, dout, dstates, D=None, seq_idx=None, dx=None):
     batch, seqlen, nheads, headdim = x.shape
     _, _, nchunks, chunk_size = dt.shape
     _, _, ngroups, dstate = B.shape
@@ -466,9 +438,7 @@ def _chunk_scan_chunk_state_bwd_dx(
             dD_hdim = pid_n_tiles
         else:
             dD_hdim = 1
-        dD = torch.zeros(
-            pid_m_tiles, batch, nchunks, nheads, dD_hdim, device=D.device, dtype=torch.float32
-        )
+        dD = torch.zeros(pid_m_tiles, batch, nchunks, nheads, dD_hdim, device=D.device, dtype=torch.float32)
         dD_strides = (dD.stride(0), dD.stride(1), dD.stride(2), dD.stride(3), dD.stride(4))
     else:
         dD = None
@@ -640,9 +610,7 @@ def _mamba_chunk_scan_combined_fwd(
         chunk_size=chunk_size,
         out_dtype=C.dtype,
     )
-    states, final_states = [
-        rearrange(t, "... (p n) -> ... p n", n=dstate) for t in [states, final_states]
-    ]
+    states, final_states = [rearrange(t, "... (p n) -> ... p n", n=dstate) for t in [states, final_states]]
     # states_tmp0 = rearrange(_state_passing_fwd(rearrange(states_tmp0, "... p n -> ... (p n)"), dA_cumsum_tmp0[:, :, :, -1], chunk_size=chunk_size), "... (p n) -> ... p n", n=dstate)
     # states_tmp1 = rearrange(_state_passing_fwd(rearrange(states_tmp1, "... p n -> ... (p n)"), dA_cumsum_tmp1[:, :, :, -1], chunk_size=chunk_size), "... (p n) -> ... p n", n=dstate)
     CB = _bmm_chunk_fwd(C, B, chunk_size, seq_idx=seq_idx, output_dtype=torch.float32)
@@ -767,9 +735,7 @@ def _mamba_chunk_scan_combined_bwd(
         rearrange(states, "... p n -> ... (p n)"),
         dA_cumsum[:, :, :, -1],
         rearrange(dstates, "... p n -> ... (p n)"),
-        dfinal_states=rearrange(dfinal_states, "... p n -> ... (p n)")
-        if dfinal_states is not None
-        else None,
+        dfinal_states=rearrange(dfinal_states, "... p n -> ... (p n)") if dfinal_states is not None else None,
         seq_idx=seq_idx,
         has_initial_states=initial_states is not None,
         dstates_dtype=x.dtype,
@@ -783,17 +749,13 @@ def _mamba_chunk_scan_combined_bwd(
     states = rearrange(states, "... (p n) -> ... p n", n=dstate)
     dstates = rearrange(dstates, "... (p n) -> ... p n", n=dstate)
     dinitial_states = (
-        rearrange(dinitial_states, "... (p n) -> ... p n", n=dstate)
-        if dinitial_states is not None
-        else None
+        rearrange(dinitial_states, "... (p n) -> ... p n", n=dstate) if dinitial_states is not None else None
     )
     dx, ddt, dD_from_x = _chunk_scan_chunk_state_bwd_dx(
         x, dt, dA_cumsum, B, CB, dout, dstates, D=D, seq_idx=seq_idx, dx=dx
     )
     # dB = _chunk_state_bwd_db(x, dt, dA_cumsum, dstates, seq_idx=seq_idx, ngroups=ngroups)
-    dB, ddA_next = _chunk_state_bwd_db(
-        x, dt, dA_cumsum, dstates, seq_idx=seq_idx, B=B, ngroups=ngroups
-    )
+    dB, ddA_next = _chunk_state_bwd_db(x, dt, dA_cumsum, dstates, seq_idx=seq_idx, B=B, ngroups=ngroups)
     # dC = _chunk_scan_bwd_dC(states[:, :-1].to(x.dtype), dA_cumsum, dout, seq_idx=seq_idx, ngroups=ngroups)
     dC, ddA_cumsum_prev = _chunk_scan_bwd_dC(
         states.to(x.dtype), dA_cumsum, dout, seq_idx=seq_idx, C=C, ngroups=ngroups
@@ -956,9 +918,7 @@ class MambaChunkScanCombinedFn(torch.autograd.Function):
         if not return_varlen_states:
             cu_seqlens = None
         else:
-            assert cu_seqlens is not None, (
-                "cu_seqlens must be provided if return_varlen_states is True"
-            )
+            assert cu_seqlens is not None, "cu_seqlens must be provided if return_varlen_states is True"
         out, out_x, dt_out, dA_cumsum, states, final_states, *rest = _mamba_chunk_scan_combined_fwd(
             x,
             dt,
@@ -998,11 +958,7 @@ class MambaChunkScanCombinedFn(torch.autograd.Function):
             return out if not return_final_states else (out, final_states)
         else:
             varlen_states = rest[0]
-            return (
-                (out, varlen_states)
-                if not return_final_states
-                else (out, final_states, varlen_states)
-            )
+            return (out, varlen_states) if not return_final_states else (out, final_states, varlen_states)
 
     @staticmethod
     def backward(ctx, dout, *args):
@@ -1143,9 +1099,7 @@ def mamba_chunk_scan(x, dt, A, B, C, chunk_size, D=None, z=None, dt_bias=None, d
     return out
 
 
-def ssd_chunk_scan_combined_ref(
-    x, dt, A, B, C, chunk_size, D=None, z=None, dt_bias=None, dt_softplus=False
-):
+def ssd_chunk_scan_combined_ref(x, dt, A, B, C, chunk_size, D=None, z=None, dt_bias=None, dt_softplus=False):
     """
     Argument:
         x: (batch, seqlen, nheads, headdim)
@@ -1238,9 +1192,7 @@ def ssd_selective_scan(
         dt = dt.clamp(min=dt_limit[0], max=dt_limit[1]).to(x.dtype)
         dt_bias = None
         dt_softplus = None
-    out = selective_scan_fn(
-        x, dt, A, B, C, D=D, z=z, delta_bias=dt_bias, delta_softplus=dt_softplus
-    )
+    out = selective_scan_fn(x, dt, A, B, C, D=D, z=z, delta_bias=dt_bias, delta_softplus=dt_softplus)
     return rearrange(out, "b (h p) l -> b l h p", p=headdim)
 
 
@@ -1287,9 +1239,7 @@ def mamba_conv1d_scan_ref(
             headdim = D.shape[1]
         dim = nheads * headdim
     xBC = rearrange(
-        causal_conv1d_fn(
-            rearrange(xBC, "b s d -> b d s"), conv1d_weight, conv1d_bias, activation=activation
-        ),
+        causal_conv1d_fn(rearrange(xBC, "b s d -> b d s"), conv1d_weight, conv1d_bias, activation=activation),
         "b d s -> b s d",
     )
     dstate = (xBC.shape[-1] - dim) // ngroups // 2
@@ -1357,9 +1307,7 @@ class MambaSplitConv1dScanCombinedFn(torch.autograd.Function):
         )
         assert dt_bias.shape == (nheads,)
         assert A.shape == (nheads,)
-        zx0, z, xBC, dt = torch.split(
-            zxbcdt, [2 * d_nonssm, dim, dim + ngroups * dstate * 2, nheads], dim=-1
-        )
+        zx0, z, xBC, dt = torch.split(zxbcdt, [2 * d_nonssm, dim, dim + ngroups * dstate * 2, nheads], dim=-1)
         seq_idx = seq_idx.contiguous() if seq_idx is not None else None
         xBC_conv = rearrange(
             causal_conv1d_fwd_function(
@@ -1421,9 +1369,7 @@ class MambaSplitConv1dScanCombinedFn(torch.autograd.Function):
             if d_nonssm == 0:
                 out = None
             else:
-                out01 = torch.empty(
-                    (batch, seqlen, d_nonssm + dim), dtype=x_rms.dtype, device=x_rms.device
-                )
+                out01 = torch.empty((batch, seqlen, d_nonssm + dim), dtype=x_rms.dtype, device=x_rms.device)
                 out = rearrange(out01[..., d_nonssm:], "b s d -> (b s) d")
                 _swiglu_fwd(zx0, out=out01[..., :d_nonssm])
             out, _, rstd = _layer_norm_fwd(
@@ -1503,9 +1449,7 @@ class MambaSplitConv1dScanCombinedFn(torch.autograd.Function):
         assert d_nonssm >= 0
         recompute_output = outproj_weight is not None
         if recompute_output:
-            out_recompute = torch.empty(
-                *out.shape[:2], d_nonssm + dim, device=out.device, dtype=out.dtype
-            )
+            out_recompute = torch.empty(*out.shape[:2], d_nonssm + dim, device=out.device, dtype=out.dtype)
             out0_recompute, out1_recompute = out_recompute.split([d_nonssm, dim], dim=-1)
         zx0, z, xBC, dt = torch.split(
             zxbcdt, [2 * d_nonssm, dim, dim + 2 * ctx.ngroups * dstate, nheads], dim=-1
@@ -1546,35 +1490,31 @@ class MambaSplitConv1dScanCombinedFn(torch.autograd.Function):
         dout = rearrange(dout, "b s (h p) -> b s h p", p=headdim)
         if rmsnorm_weight is None:
             dz = rearrange(dz, "b l (h p) -> b l h p", h=nheads)
-            dx, ddt, dA, dB, dC, dD, dz, ddt_bias, dinitial_states, *rest = (
-                _mamba_chunk_scan_combined_bwd(
-                    dout,
-                    x,
-                    dt,
-                    A,
-                    B,
-                    C,
-                    out,
-                    ctx.chunk_size,
-                    D=D,
-                    z=z,
-                    dt_bias=dt_bias,
-                    initial_states=initial_states,
-                    dfinal_states=dfinal_states,
-                    seq_idx=seq_idx,
-                    dt_softplus=True,
-                    dt_limit=ctx.dt_limit,
-                    dx=dx,
-                    ddt=ddt_given,
-                    dB=dB,
-                    dC=dC,
-                    dz=dz,
-                    recompute_output=recompute_output,
-                )
+            dx, ddt, dA, dB, dC, dD, dz, ddt_bias, dinitial_states, *rest = _mamba_chunk_scan_combined_bwd(
+                dout,
+                x,
+                dt,
+                A,
+                B,
+                C,
+                out,
+                ctx.chunk_size,
+                D=D,
+                z=z,
+                dt_bias=dt_bias,
+                initial_states=initial_states,
+                dfinal_states=dfinal_states,
+                seq_idx=seq_idx,
+                dt_softplus=True,
+                dt_limit=ctx.dt_limit,
+                dx=dx,
+                ddt=ddt_given,
+                dB=dB,
+                dC=dC,
+                dz=dz,
+                recompute_output=recompute_output,
             )
-            out_for_linear = (
-                rearrange(rest[0], "b s h p -> b s (h p)") if recompute_output else None
-            )
+            out_for_linear = rearrange(rest[0], "b s h p -> b s (h p)") if recompute_output else None
             drmsnorm_weight = None
         else:
             batch = dout.shape[0]
@@ -1582,9 +1522,7 @@ class MambaSplitConv1dScanCombinedFn(torch.autograd.Function):
             dz = rearrange(dz, "b l d -> (b l) d")
             x_rms = rearrange(out, "b s h p -> (b s) (h p)")
             z_rms = rearrange(z, "b s h p -> (b s) (h p)")
-            out1_recompute = (
-                rearrange(out1_recompute, "b s d -> (b s) d") if recompute_output else None
-            )
+            out1_recompute = rearrange(out1_recompute, "b s d -> (b s) d") if recompute_output else None
             dout, drmsnorm_weight, _, dz, *rest = _layer_norm_bwd(
                 dy_rms,
                 x_rms,
@@ -1784,9 +1722,7 @@ def mamba_split_conv1d_scan_ref(
         assert rmsnorm_weight.shape == (dim,)
     z, xBC, dt = torch.split(zxbcdt, [dim, dim + 2 * ngroups * dstate, nheads], dim=-1)
     xBC = rearrange(
-        causal_conv1d_fn(
-            rearrange(xBC, "b s d -> b d s"), conv1d_weight, conv1d_bias, activation=activation
-        ),
+        causal_conv1d_fn(rearrange(xBC, "b s d -> b d s"), conv1d_weight, conv1d_bias, activation=activation),
         "b d s -> b s d",
     )
     x, B, C = torch.split(xBC, [dim, ngroups * dstate, ngroups * dstate], dim=-1)

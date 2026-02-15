@@ -12,9 +12,7 @@ from mamba_ssm.ops.triton.ssd_state_passing import _state_passing_fwd
 
 
 def detach_clone(*args):
-    return tuple(
-        [arg.detach().clone().requires_grad_() if arg is not None else None for arg in args]
-    )
+    return tuple([arg.detach().clone().requires_grad_() if arg is not None else None for arg in args])
 
 
 @pytest.mark.parametrize("dtype", [torch.float32, torch.float16, torch.bfloat16])
@@ -53,9 +51,7 @@ def test_chunk_state_varlen(chunk_size, ngroups, dtype):
     A = -0.1 * (torch.rand(nheads, device=device))
     dt = F.softplus(torch.randn(total_seqlen, nheads, device=device, dtype=torch.float32) - 4)
     dA_cumsum, dt_rounded = _chunk_cumsum_fwd(dt.unsqueeze(0), A, chunk_size)
-    chunk_states = _chunk_state_fwd(
-        B.unsqueeze(0), x.unsqueeze(0), dt_rounded, dA_cumsum, seq_idx=seq_idx
-    )
+    chunk_states = _chunk_state_fwd(B.unsqueeze(0), x.unsqueeze(0), dt_rounded, dA_cumsum, seq_idx=seq_idx)
     chunk_states, _ = _state_passing_fwd(
         rearrange(chunk_states, "... p n -> ... (p n)"),
         dA_cumsum[:, :, :, -1],

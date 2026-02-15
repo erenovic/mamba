@@ -21,9 +21,7 @@ from mamba_ssm.ops.triton.layernorm_gated import layernorm_fn, rms_norm_ref
 @pytest.mark.parametrize("wtype", [torch.float32])
 @pytest.mark.parametrize("d", [2048, 4096])
 # @pytest.mark.parametrize('d', [4096])
-def test_layer_norm_gated(
-    d, dtype, wtype, has_bias, has_z, is_rms_norm, has_group, norm_before_gate
-):
+def test_layer_norm_gated(d, dtype, wtype, has_bias, has_z, is_rms_norm, has_group, norm_before_gate):
     if not has_z and not norm_before_gate:
         pytest.skip()
     if not norm_before_gate and not is_rms_norm:  # Reference LN isn't implemented for this case yet
@@ -141,9 +139,7 @@ def test_layer_norm_gated(
     if has_bias:
         print(f"Max db diff = {(bias.grad - bias_ref.grad).abs().max().item()}")
         print(f"Max db diff Pytorch = {(bias_pt.grad - bias_ref.grad).abs().max().item()}")
-    assert (x.grad - x_ref.grad).abs().max().item() <= 2 * (
-        x_pt.grad - x_ref.grad
-    ).abs().max().item() + atol
+    assert (x.grad - x_ref.grad).abs().max().item() <= 2 * (x_pt.grad - x_ref.grad).abs().max().item() + atol
     if has_z:
         assert (z.grad - z_ref.grad).abs().max().item() <= 2 * (
             z_pt.grad - z_ref.grad

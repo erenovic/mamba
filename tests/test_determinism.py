@@ -49,9 +49,7 @@ def _make_inputs(
 
     B = torch.randn(batch, seqlen, ngroups, dstate, device=device, dtype=dtype).contiguous()
     C = torch.randn(batch, seqlen, ngroups, dstate, device=device, dtype=dtype).contiguous()
-    dstates = torch.randn(
-        batch, nchunks, nheads, headdim, dstate, device=device, dtype=torch.float32
-    )
+    dstates = torch.randn(batch, nchunks, nheads, headdim, dstate, device=device, dtype=torch.float32)
     prev_states = torch.randn_like(dstates)
 
     ddA = torch.randn(batch, nheads, nchunks, chunk_size, device=device, dtype=torch.float32)
@@ -115,9 +113,7 @@ def _run_case_outputs(
     elif case == "chunk_scan_bwd_dC":
         from mamba_ssm.ops.triton.ssd_chunk_scan import _chunk_scan_bwd_dC
 
-        dC, ddA_prev = _chunk_scan_bwd_dC(
-            t["prev_states"], t["dA_cumsum"], t["dout"], C=t["C"], ngroups=1
-        )
+        dC, ddA_prev = _chunk_scan_bwd_dC(t["prev_states"], t["dA_cumsum"], t["dout"], C=t["C"], ngroups=1)
         out = {"dC": dC, "ddA_cumsum_prev": ddA_prev}
     elif case == "chunk_state_bwd_dx":
         from mamba_ssm.ops.triton.ssd_chunk_state import _chunk_state_bwd_dx
@@ -127,9 +123,7 @@ def _run_case_outputs(
     elif case == "chunk_state_bwd_db":
         from mamba_ssm.ops.triton.ssd_chunk_state import _chunk_state_bwd_db
 
-        dB, ddA = _chunk_state_bwd_db(
-            t["x"], t["dt"], t["dA_cumsum"], t["dstates"], B=t["B"], ngroups=1
-        )
+        dB, ddA = _chunk_state_bwd_db(t["x"], t["dt"], t["dA_cumsum"], t["dstates"], B=t["B"], ngroups=1)
         out = {"dB": dB, "ddA_cumsum": ddA}
     elif case == "chunk_state_bwd_ddAcs_stable":
         from mamba_ssm.ops.triton.ssd_chunk_state import _chunk_state_bwd_ddAcs_stable
@@ -386,9 +380,7 @@ def test_mamba2_fwd_bwd_deterministic_close_to_default():
             device=device,
             dtype=dtype,
         ).train()
-        x = torch.randn(batch, seqlen, model.d_model, device=device, dtype=dtype).requires_grad_(
-            True
-        )
+        x = torch.randn(batch, seqlen, model.d_model, device=device, dtype=dtype).requires_grad_(True)
         y = model(x)
         (y.float().square().mean()).backward()
         torch.cuda.synchronize()
@@ -404,6 +396,4 @@ def test_mamba2_fwd_bwd_deterministic_close_to_default():
 
     assert torch.allclose(y_default, y_det, atol=atol, rtol=rtol), "Mamba2 output differs"
     for k in g_default:
-        assert torch.allclose(g_default[k], g_det[k], atol=atol, rtol=rtol), (
-            f"Mamba2 grad {k} not close"
-        )
+        assert torch.allclose(g_default[k], g_det[k], atol=atol, rtol=rtol), f"Mamba2 grad {k} not close"

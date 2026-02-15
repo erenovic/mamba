@@ -70,18 +70,14 @@ def test_selective_scan(
         B_shape = (batch_size, dstate, seqlen if not is_complex else seqlen * 2)
     else:
         B_shape = (batch_size, varBC_groups, dstate, seqlen if not is_complex else seqlen * 2)
-    B = torch.randn(
-        *B_shape, device=device, dtype=wtype if not is_variable_B else itype, requires_grad=True
-    )
+    B = torch.randn(*B_shape, device=device, dtype=wtype if not is_variable_B else itype, requires_grad=True)
     if not is_variable_C:
         C_shape = (dim, dstate)
     elif varBC_groups == 1:
         C_shape = (batch_size, dstate, seqlen if not is_complex else seqlen * 2)
     else:
         C_shape = (batch_size, varBC_groups, dstate, seqlen if not is_complex else seqlen * 2)
-    C = torch.randn(
-        *C_shape, device=device, dtype=wtype if not is_variable_C else itype, requires_grad=True
-    )
+    C = torch.randn(*C_shape, device=device, dtype=wtype if not is_variable_C else itype, requires_grad=True)
     if has_D:
         D = torch.randn(dim, device=device, dtype=torch.float32, requires_grad=True)
     else:
@@ -103,9 +99,7 @@ def test_selective_scan(
     z_ref = z.detach().clone().requires_grad_() if z is not None else None
     u_ref = u.detach().clone().requires_grad_()
     delta_ref = delta.detach().clone().requires_grad_()
-    delta_bias_ref = (
-        delta_bias.detach().clone().requires_grad_() if delta_bias is not None else None
-    )
+    delta_bias_ref = delta_bias.detach().clone().requires_grad_() if delta_bias is not None else None
     out, *rest = selective_scan_fn(
         u,
         delta,
@@ -213,8 +207,7 @@ def test_mamba_inner_fn(is_variable_B, is_variable_C, seqlen, itype, wtype):
     conv1d_weight = torch.randn(dim, 1, 3, device=device, dtype=torch.float32, requires_grad=True)
     conv1d_bias = torch.randn(dim, device=device, dtype=torch.float32, requires_grad=True)
     x_proj_weight = torch.randn(
-        dt_rank
-        + (bool(is_variable_B) + bool(is_variable_C)) * dstate * (1 if not is_complex else 2),
+        dt_rank + (bool(is_variable_B) + bool(is_variable_C)) * dstate * (1 if not is_complex else 2),
         dim,
         device=device,
         dtype=itype,
@@ -244,16 +237,12 @@ def test_mamba_inner_fn(is_variable_B, is_variable_C, seqlen, itype, wtype):
     x_proj_weight_ref = x_proj_weight.detach().clone().requires_grad_()
     delta_proj_weight_ref = delta_proj_weight.detach().clone().requires_grad_()
     out_proj_weight_ref = out_proj_weight.detach().clone().requires_grad_()
-    out_proj_bias_ref = (
-        out_proj_bias.detach().clone().requires_grad_() if out_proj_bias is not None else None
-    )
+    out_proj_bias_ref = out_proj_bias.detach().clone().requires_grad_() if out_proj_bias is not None else None
     A_ref = A.detach().clone().requires_grad_()
     B_ref = B.detach().clone().requires_grad_() if B is not None else None
     C_ref = C.detach().clone().requires_grad_() if C is not None else None
     D_ref = D.detach().clone().requires_grad_()
-    delta_bias_ref = (
-        delta_bias.detach().clone().requires_grad_() if delta_bias is not None else None
-    )
+    delta_bias_ref = delta_bias.detach().clone().requires_grad_() if delta_bias is not None else None
     out = mamba_inner_fn(
         xz,
         conv1d_weight,
@@ -309,12 +298,8 @@ def test_mamba_inner_fn(is_variable_B, is_variable_C, seqlen, itype, wtype):
     print(
         f"ddelta_proj_weight max diff: {(delta_proj_weight.grad - delta_proj_weight_ref.grad).abs().max().item()}"
     )
-    print(
-        f"dx_proj_weight max diff: {(x_proj_weight.grad - x_proj_weight_ref.grad).abs().max().item()}"
-    )
-    print(
-        f"dconv1d_weight max diff: {(conv1d_weight.grad - conv1d_weight_ref.grad).abs().max().item()}"
-    )
+    print(f"dx_proj_weight max diff: {(x_proj_weight.grad - x_proj_weight_ref.grad).abs().max().item()}")
+    print(f"dconv1d_weight max diff: {(conv1d_weight.grad - conv1d_weight_ref.grad).abs().max().item()}")
     print(f"dconv1d_bias max diff: {(conv1d_bias.grad - conv1d_bias_ref.grad).abs().max().item()}")
 
     # assert torch.allclose(xz.grad, xz_ref.grad.to(dtype=itype), rtol=rtol * 2, atol=atol * 2)

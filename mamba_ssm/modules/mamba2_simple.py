@@ -136,13 +136,9 @@ class Mamba2Simple(nn.Module):
         zxbcdt = self.in_proj(u)  # (B, L, d_in_proj)
         A = -torch.exp(self.A_log)  # (nheads) or (d_inner, d_state)
         initial_states = (
-            repeat(self.init_states, "... -> b ...", b=batch)
-            if self.learnable_init_states
-            else None
+            repeat(self.init_states, "... -> b ...", b=batch) if self.learnable_init_states else None
         )
-        dt_limit_kwargs = (
-            {} if self.dt_limit == (0.0, float("inf")) else {"dt_limit": self.dt_limit}
-        )
+        dt_limit_kwargs = {} if self.dt_limit == (0.0, float("inf")) else {"dt_limit": self.dt_limit}
 
         if self.use_mem_eff_path:
             # Fully fused path

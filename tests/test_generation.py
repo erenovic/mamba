@@ -61,29 +61,19 @@ def test_generation_varlen():
     )
     torch.manual_seed(2357)
     model = MambaLMHeadModel(config, device=device, dtype=dtype)
-    xs = [
-        torch.randint(0, 1000, (1, seqlen), device=device, dtype=torch.long) for seqlen in seqlens
-    ]
+    xs = [torch.randint(0, 1000, (1, seqlen), device=device, dtype=torch.long) for seqlen in seqlens]
 
     # Reference 1: Forward pass with seq_idx
     x = torch.cat(xs, dim=1)
     seq_idx = torch.cat(
-        [
-            torch.full((ids.shape[1],), i, dtype=torch.int32, device=device)
-            for i, ids in enumerate(xs)
-        ],
+        [torch.full((ids.shape[1],), i, dtype=torch.int32, device=device) for i, ids in enumerate(xs)],
         dim=0,
     ).unsqueeze(0)
-    cu_seqlens = F.pad(
-        torch.tensor(seqlens, device=device, dtype=torch.int32).cumsum(dim=0), (1, 0)
-    )
+    cu_seqlens = F.pad(torch.tensor(seqlens, device=device, dtype=torch.int32).cumsum(dim=0), (1, 0))
     out_ref = model(x, seq_idx=seq_idx).logits
     # Only take the last @genlen logits of each sequence
     out_ref = torch.cat(
-        [
-            out_ref[:, cu_seqlens[i + 1] - genlen - 1 : cu_seqlens[i + 1] - 1]
-            for i in range(len(seqlens))
-        ],
+        [out_ref[:, cu_seqlens[i + 1] - genlen - 1 : cu_seqlens[i + 1] - 1] for i in range(len(seqlens))],
         dim=0,
     )
 
@@ -105,9 +95,7 @@ def test_generation_varlen():
     # Varlen generation
     input_ids = torch.cat([ids[:, :-genlen] for ids in xs], dim=1)
     prompt_seqlens = [seqlen - genlen for seqlen in seqlens]
-    cu_seqlens = F.pad(
-        torch.tensor(prompt_seqlens, device=device, dtype=torch.int32).cumsum(dim=0), (1, 0)
-    )
+    cu_seqlens = F.pad(torch.tensor(prompt_seqlens, device=device, dtype=torch.int32).cumsum(dim=0), (1, 0))
     seq_idx = torch.cat(
         [
             torch.full((seqlen,), i, dtype=torch.int32, device=device)
@@ -132,9 +120,7 @@ def test_generation_varlen():
         logits = model(sampled_tokens, inference_params=inference_params, num_last_tokens=1).logits
         scores.append(logits)
         # In practice we should sample. In this case we take from the teacher_output for testing
-        sampled_tokens = rearrange(
-            torch.stack([ids[0, -genlen + i] for ids in xs], dim=0), "b -> b 1"
-        )
+        sampled_tokens = rearrange(torch.stack([ids[0, -genlen + i] for ids in xs], dim=0), "b -> b 1")
         sequences.append(sampled_tokens)
     out_varlen = torch.cat(scores, dim=1)
     print(f"Max diff: {(out_varlen - out_ref).abs().max()}")
@@ -164,30 +150,20 @@ def test_generation_varlen_with_padding():
     )
     torch.manual_seed(2357)
     model = MambaLMHeadModel(config, device=device, dtype=dtype)
-    xs = [
-        torch.randint(0, 1000, (1, seqlen), device=device, dtype=torch.long) for seqlen in seqlens
-    ]
+    xs = [torch.randint(0, 1000, (1, seqlen), device=device, dtype=torch.long) for seqlen in seqlens]
 
     # Reference 1: Forward pass with seq_idx
     x = torch.cat(xs[:-1], dim=1)
     seq_idx = torch.cat(
-        [
-            torch.full((ids.shape[1],), i, dtype=torch.int32, device=device)
-            for i, ids in enumerate(xs[:-1])
-        ],
+        [torch.full((ids.shape[1],), i, dtype=torch.int32, device=device) for i, ids in enumerate(xs[:-1])],
         dim=0,
     ).unsqueeze(0)
-    cu_seqlens = F.pad(
-        torch.tensor(seqlens[:-1], device=device, dtype=torch.int32).cumsum(dim=0), (1, 0)
-    )
+    cu_seqlens = F.pad(torch.tensor(seqlens[:-1], device=device, dtype=torch.int32).cumsum(dim=0), (1, 0))
 
     out_ref = model(x, seq_idx=seq_idx).logits
     # Only take the last @genlen logits of each sequence
     out_ref = torch.cat(
-        [
-            out_ref[:, cu_seqlens[i + 1] - genlen - 1 : cu_seqlens[i + 1] - 1]
-            for i in range(len(seqlens) - 1)
-        ],
+        [out_ref[:, cu_seqlens[i + 1] - genlen - 1 : cu_seqlens[i + 1] - 1] for i in range(len(seqlens) - 1)],
         dim=0,
     )
 
@@ -209,9 +185,7 @@ def test_generation_varlen_with_padding():
     # Varlen generation
     input_ids = torch.cat([ids[:, :-genlen] for ids in xs], dim=1)
     prompt_seqlens = [seqlen - genlen for seqlen in seqlens]
-    cu_seqlens = F.pad(
-        torch.tensor(prompt_seqlens, device=device, dtype=torch.int32).cumsum(dim=0), (1, 0)
-    )
+    cu_seqlens = F.pad(torch.tensor(prompt_seqlens, device=device, dtype=torch.int32).cumsum(dim=0), (1, 0))
     seq_idx = torch.cat(
         [
             torch.full((seqlen,), i, dtype=torch.int32, device=device)
@@ -241,9 +215,7 @@ def test_generation_varlen_with_padding():
         logits = model(sampled_tokens, inference_params=inference_params, num_last_tokens=1).logits
         scores.append(logits)
         # In practice we should sample. In this case we take from the teacher_output for testing
-        sampled_tokens = rearrange(
-            torch.stack([ids[0, -genlen + i] for ids in xs], dim=0), "b -> b 1"
-        )
+        sampled_tokens = rearrange(torch.stack([ids[0, -genlen + i] for ids in xs], dim=0), "b -> b 1")
         sequences.append(sampled_tokens)
     out_varlen = torch.cat(scores, dim=1)
 

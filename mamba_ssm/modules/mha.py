@@ -80,9 +80,7 @@ class MHA(nn.Module):
 
         self.num_heads = num_heads
         self.num_heads_kv = num_heads_kv if num_heads_kv is not None else num_heads
-        assert self.num_heads % self.num_heads_kv == 0, (
-            "num_heads must be divisible by num_heads_kv"
-        )
+        assert self.num_heads % self.num_heads_kv == 0, "num_heads must be divisible by num_heads_kv"
         if head_dim is None:
             assert self.embed_dim % num_heads == 0, "embed_dim must be divisible by num_heads"
         self.head_dim = head_dim if head_dim is not None else self.embed_dim // num_heads
@@ -99,9 +97,7 @@ class MHA(nn.Module):
                 device=device,
             )
 
-        self.in_proj = nn.Linear(
-            embed_dim, qkv_dim + self.mlp_dim, bias=qkv_proj_bias, **factory_kwargs
-        )
+        self.in_proj = nn.Linear(embed_dim, qkv_dim + self.mlp_dim, bias=qkv_proj_bias, **factory_kwargs)
         if self.d_conv > 0:
             self.conv1d = nn.Conv1d(
                 qkv_dim,
@@ -148,9 +144,7 @@ class MHA(nn.Module):
         """
         assert inference_params is not None and inference_params.seqlen_offset > 0
         if self.rotary_emb_dim > 0:
-            self.rotary_emb._update_cos_sin_cache(
-                inference_params.max_seqlen, device=q.device, dtype=q.dtype
-            )
+            self.rotary_emb._update_cos_sin_cache(inference_params.max_seqlen, device=q.device, dtype=q.dtype)
             rotary_cos, rotary_sin = self.rotary_emb._cos_cached, self.rotary_emb._sin_cached
         else:
             rotary_cos, rotary_sin = None, None
@@ -222,10 +216,7 @@ class MHA(nn.Module):
             inference_params: for generation. Adapted from Megatron-LM (and Apex)
             https://github.com/NVIDIA/apex/blob/3ff1a10f72ec07067c4e44759442329804ac5162/apex/transformer/testing/standalone_transformer_lm.py#L470
         """
-        if (
-            inference_params is not None
-            and self.layer_idx not in inference_params.key_value_memory_dict
-        ):
+        if inference_params is not None and self.layer_idx not in inference_params.key_value_memory_dict:
             inference_params.key_value_memory_dict[self.layer_idx] = self.allocate_inference_cache(
                 x.shape[0], inference_params.max_seqlen, dtype=x.dtype
             )
@@ -263,18 +254,14 @@ class MHA(nn.Module):
                     # If we just take qkv[:, :, -self.d_conv :], it will error if seqlen < self.d_conv
                     # Instead F.pad will pad with zeros if seqlen < self.d_conv, and truncate otherwise.
                     qkv_t = rearrange(qkv, "b l d -> b d l")
-                    conv_state.copy_(
-                        F.pad(qkv_t, (self.d_conv - qkv_t.shape[-1], 0))
-                    )  # Update state (B D W)
+                    conv_state.copy_(F.pad(qkv_t, (self.d_conv - qkv_t.shape[-1], 0)))  # Update state (B D W)
             else:
                 _, conv_state = inference_params.key_value_memory_dict[self.layer_idx]
                 assert qkv.shape[1] == 1, "Only support decoding with 1 token at a time for now"
                 qkv = qkv.squeeze(1)
                 # Conv step
                 if causal_conv1d_update is None:
-                    conv_state.copy_(
-                        torch.roll(conv_state, shifts=-1, dims=-1)
-                    )  # Update state (B D W)
+                    conv_state.copy_(torch.roll(conv_state, shifts=-1, dims=-1))  # Update state (B D W)
                     conv_state[:, :, -1] = qkv
                     qkv = torch.sum(
                         conv_state * rearrange(self.conv1d.weight, "d 1 w -> d w"), dim=-1
@@ -289,9 +276,7 @@ class MHA(nn.Module):
                         self.conv1d.bias,
                     )
                 qkv = qkv.unsqueeze(1)
-        q, kv = qkv.split(
-            [self.num_heads * self.head_dim, self.num_heads_kv * 2 * self.head_dim], dim=-1
-        )
+        q, kv = qkv.split([self.num_heads * self.head_dim, self.num_heads_kv * 2 * self.head_dim], dim=-1)
         q = rearrange(q, "... (h d) -> ... h d", d=self.head_dim)
         kv = rearrange(kv, "... (two hkv d) -> ... two hkv d", two=2, d=self.head_dim)
         if (
@@ -300,9 +285,7 @@ class MHA(nn.Module):
             or (self.rotary_emb_dim == 0 or self.rotary_emb_dim % 16 != 0)
         ):
             if self.rotary_emb_dim > 0:
-                q, kv = self.rotary_emb(
-                    q, kv, seqlen_offset=seqlen_offset, max_seqlen=rotary_max_seqlen
-                )
+                q, kv = self.rotary_emb(q, kv, seqlen_offset=seqlen_offset, max_seqlen=rotary_max_seqlen)
             if inference_params is None:
                 k, v = kv.unbind(dim=-3)
                 k = torch.repeat_interleave(k, dim=2, repeats=self.num_heads // self.num_heads_kv)

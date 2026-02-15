@@ -127,9 +127,7 @@ class ColumnParallelLinear(nn.Linear):
         mod = multiple % world_size
         # The first @mod ranks get @div + 1 copies, the rest get @div copies
         local_multiple = div + int(torch.distributed.get_rank(process_group) < mod)
-        super().__init__(
-            in_features, local_multiple * multiple_of, bias=bias, device=device, dtype=dtype
-        )
+        super().__init__(in_features, local_multiple * multiple_of, bias=bias, device=device, dtype=dtype)
         self.process_group = process_group
         self.sequence_parallel = sequence_parallel
 
@@ -196,8 +194,7 @@ class VocabParallelEmbedding(nn.Embedding):
             world_size = torch.distributed.get_world_size(process_group)
             if num_embeddings % world_size != 0:
                 raise ValueError(
-                    f"num_embeddings ({num_embeddings}) must be divisible by "
-                    f"world_size ({world_size})"
+                    f"num_embeddings ({num_embeddings}) must be divisible by world_size ({world_size})"
                 )
             if world_size > 1 and padding_idx is not None:
                 raise RuntimeError("ParallelEmbedding does not support padding_idx")
@@ -228,8 +225,7 @@ class ColumnParallelEmbedding(nn.Embedding):
             world_size = torch.distributed.get_world_size(process_group)
             if embedding_dim % world_size != 0:
                 raise ValueError(
-                    f"embedding_dim ({embedding_dim}) must be divisible by "
-                    f"world_size ({world_size})"
+                    f"embedding_dim ({embedding_dim}) must be divisible by world_size ({world_size})"
                 )
         else:
             world_size = 1
@@ -285,9 +281,7 @@ class ParallelEmbeddings(nn.Module):
             else:
                 partition_dim = self.position_embeddings.embedding_dim
                 rank = torch.distributed.get_rank(self.process_group)
-                embeddings[..., rank * partition_dim : (rank + 1) * partition_dim] += (
-                    position_embeddings
-                )
+                embeddings[..., rank * partition_dim : (rank + 1) * partition_dim] += position_embeddings
         if combine_batch_seqlen_dim:
             embeddings = rearrange(embeddings, "b s d -> (b s) d")
         reduce_fn = reduce_scatter if self.sequence_parallel else all_reduce

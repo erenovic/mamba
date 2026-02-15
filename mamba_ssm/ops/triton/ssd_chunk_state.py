@@ -83,21 +83,17 @@ def _chunk_cumsum_fwd_kernel(
     offs_c = tl.arange(0, BLOCK_SIZE_CHUNK)
     dt_ptrs = dt_ptr + (offs_h[:, None] * stride_dt_head + offs_c[None, :] * stride_dt_seqlen)
     A_ptrs = A_ptr + offs_h * stride_A_head
-    dt_out_ptrs = dt_out_ptr + (
-        offs_h[:, None] * stride_dt_out_head + offs_c[None, :] * stride_dt_out_csize
-    )
-    dA_cs_ptrs = dA_cumsum_ptr + (
-        offs_h[:, None] * stride_dA_cs_head + offs_c[None, :] * stride_dA_cs_csize
-    )
+    dt_out_ptrs = dt_out_ptr + (offs_h[:, None] * stride_dt_out_head + offs_c[None, :] * stride_dt_out_csize)
+    dA_cs_ptrs = dA_cumsum_ptr + (offs_h[:, None] * stride_dA_cs_head + offs_c[None, :] * stride_dA_cs_csize)
     chunk_size_limit = min(chunk_size, seqlen - pid_c * chunk_size)
 
     dt = tl.load(
         dt_ptrs, mask=(offs_h[:, None] < nheads) & (offs_c[None, :] < chunk_size_limit), other=0.0
     ).to(tl.float32)
     if HAS_DT_BIAS:
-        dt_bias = tl.load(
-            dt_bias_ptr + offs_h * stride_dt_bias_head, mask=offs_h < nheads, other=0.0
-        ).to(tl.float32)
+        dt_bias = tl.load(dt_bias_ptr + offs_h * stride_dt_bias_head, mask=offs_h < nheads, other=0.0).to(
+            tl.float32
+        )
         dt += dt_bias[:, None]
     if DT_SOFTPLUS:
         dt = tl.where(dt <= 20.0, softplus(dt), dt)
@@ -207,9 +203,9 @@ def _chunk_cumsum_bwd_kernel(
         dt_ptrs, mask=(offs_h[:, None] < nheads) & (offs_c[None, :] < chunk_size_limit), other=0.0
     ).to(tl.float32)
     if HAS_DT_BIAS:
-        dt_bias = tl.load(
-            dt_bias_ptr + offs_h * stride_dt_bias_head, mask=offs_h < nheads, other=0.0
-        ).to(tl.float32)
+        dt_bias = tl.load(dt_bias_ptr + offs_h * stride_dt_bias_head, mask=offs_h < nheads, other=0.0).to(
+            tl.float32
+        )
         dt += dt_bias[:, None]
     if DT_SOFTPLUS:
         dt_presoftplus = dt
@@ -236,9 +232,7 @@ def _chunk_cumsum_bwd_kernel(
         if DETERMINISTIC_REDUCTION:
             tl.store(ddt_bias_ptr + offs_h * stride_ddt_bias_head, ddt_bias, mask=offs_h < nheads)
         else:
-            tl.atomic_add(
-                ddt_bias_ptr + offs_h * stride_ddt_bias_head, ddt_bias, mask=offs_h < nheads
-            )
+            tl.atomic_add(ddt_bias_ptr + offs_h * stride_ddt_bias_head, ddt_bias, mask=offs_h < nheads)
 
 
 @triton.autotune(
@@ -353,9 +347,7 @@ def _chunk_state_fwd_kernel(
     )
     x_ptr += pid_b * stride_x_batch + pid_c * chunk_size * stride_x_seqlen + pid_h * stride_x_head
     dt_ptr += pid_b * stride_dt_batch + pid_c * stride_dt_chunk + pid_h * stride_dt_head
-    dA_cumsum_ptr += (
-        pid_b * stride_dA_cs_batch + pid_c * stride_dA_cs_chunk + pid_h * stride_dA_cs_head
-    )
+    dA_cumsum_ptr += pid_b * stride_dA_cs_batch + pid_c * stride_dA_cs_chunk + pid_h * stride_dA_cs_head
     if HAS_SEQ_IDX:
         seq_idx_ptr += pid_b * stride_seq_idx_batch + pid_c * chunk_size * stride_seq_idx_seqlen
 
@@ -386,9 +378,7 @@ def _chunk_state_fwd_kernel(
             mask=(offs_k[:, None] < chunk_size_limit - k) & (offs_n[None, :] < dstate),
             other=0.0,
         ).to(tl.float32)
-        dA_cs_k = tl.load(dA_cumsum_ptrs, mask=offs_k < chunk_size_limit - k, other=0.0).to(
-            tl.float32
-        )
+        dA_cs_k = tl.load(dA_cumsum_ptrs, mask=offs_k < chunk_size_limit - k, other=0.0).to(tl.float32)
         if HAS_SEQ_IDX:
             seq_idx_k = tl.load(seq_idx_ptrs, mask=offs_k < chunk_size_limit - k, other=-1)
         dt_k = tl.load(dt_ptrs, mask=offs_k < chunk_size_limit - k, other=0.0).to(tl.float32)
@@ -413,14 +403,10 @@ def _chunk_state_fwd_kernel(
             seq_idx_ptrs += BLOCK_SIZE_K * stride_seq_idx_seqlen
     states = acc.to(states_ptr.dtype.element_ty)
 
-    states_ptr += (
-        pid_b * stride_states_batch + pid_c * stride_states_chunk + pid_h * stride_states_head
-    )
+    states_ptr += pid_b * stride_states_batch + pid_c * stride_states_chunk + pid_h * stride_states_head
     offs_m = pid_m * BLOCK_SIZE_M + tl.arange(0, BLOCK_SIZE_M)
     offs_n = pid_n * BLOCK_SIZE_N + tl.arange(0, BLOCK_SIZE_N)
-    states_ptrs = states_ptr + (
-        offs_m[:, None] * stride_states_hdim + offs_n[None, :] * stride_states_dstate
-    )
+    states_ptrs = states_ptr + (offs_m[:, None] * stride_states_hdim + offs_n[None, :] * stride_states_dstate)
     c_mask = (offs_m[:, None] < hdim) & (offs_n[None, :] < dstate)
     tl.store(states_ptrs, states, mask=c_mask)
 
@@ -560,9 +546,7 @@ def _chunk_state_bwd_dx_kernel(
         + pid_c * chunk_size * stride_b_seqlen
         + (pid_h // nheads_ngroups_ratio) * stride_b_head
     )
-    dstates_ptr += (
-        pid_b * stride_dstates_batch + pid_c * stride_dstates_chunk + pid_h * stride_states_head
-    )
+    dstates_ptr += pid_b * stride_dstates_batch + pid_c * stride_dstates_chunk + pid_h * stride_states_head
     dt_ptr += pid_b * stride_dt_batch + pid_c * stride_dt_chunk + pid_h * stride_dt_head
     ddt_ptr += (
         pid_b * stride_ddt_batch
@@ -576,9 +560,7 @@ def _chunk_state_bwd_dx_kernel(
         + pid_h * stride_ddA_cs_head
         + pid_n * stride_ddA_tile
     )
-    dA_cumsum_ptr += (
-        pid_b * stride_dA_cs_batch + pid_c * stride_dA_cs_chunk + pid_h * stride_dA_cs_head
-    )
+    dA_cumsum_ptr += pid_b * stride_dA_cs_batch + pid_c * stride_dA_cs_chunk + pid_h * stride_dA_cs_head
 
     offs_m = pid_m * BLOCK_SIZE_M + tl.arange(0, BLOCK_SIZE_M)
     offs_n = pid_n * BLOCK_SIZE_N + tl.arange(0, BLOCK_SIZE_N)
@@ -596,9 +578,7 @@ def _chunk_state_bwd_dx_kernel(
             mask=(offs_m[:, None] < chunk_size_limit) & (offs_k[None, :] < dstate),
             other=0.0,
         )
-        dstates = tl.load(
-            dstates_ptrs, mask=(offs_k[:, None] < dstate) & (offs_n[None, :] < hdim), other=0.0
-        )
+        dstates = tl.load(dstates_ptrs, mask=(offs_k[:, None] < dstate) & (offs_n[None, :] < hdim), other=0.0)
         dstates = dstates.to(b_ptr.dtype.element_ty)
         acc = tl.dot(b, dstates)
     else:
@@ -631,9 +611,9 @@ def _chunk_state_bwd_dx_kernel(
     acc *= tl.exp(tl.minimum((dA_cs_last - dA_cs_m), 0.0))[:, None]
 
     x_ptrs = x_ptr + (offs_m[:, None] * stride_x_seqlen + offs_n[None, :] * stride_x_hdim)
-    x = tl.load(
-        x_ptrs, mask=(offs_m[:, None] < chunk_size_limit) & (offs_n[None, :] < hdim), other=0.0
-    ).to(tl.float32)
+    x = tl.load(x_ptrs, mask=(offs_m[:, None] < chunk_size_limit) & (offs_n[None, :] < hdim), other=0.0).to(
+        tl.float32
+    )
     ddt = tl.sum(acc * x, axis=1)
     ddt_ptrs = ddt_ptr + offs_m * stride_ddt_csize
     if DETERMINISTIC_REDUCTION:
@@ -650,9 +630,7 @@ def _chunk_state_bwd_dx_kernel(
         tl.atomic_add(ddA_cumsum_ptr + (chunk_size - 1) * stride_ddA_cs_csize, ddA_cs_last)
 
     dx = (acc * dt_m[:, None]).to(dx_ptr.dtype.element_ty)
-    dx_ptr += (
-        pid_b * stride_dx_batch + pid_c * chunk_size * stride_dx_seqlen + pid_h * stride_dx_head
-    )
+    dx_ptr += pid_b * stride_dx_batch + pid_c * chunk_size * stride_dx_seqlen + pid_h * stride_dx_head
     dx_ptrs = dx_ptr + (offs_m[:, None] * stride_dx_seqlen + offs_n[None, :] * stride_dx_hdim)
     tl.store(dx_ptrs, dx, mask=(offs_m[:, None] < chunk_size_limit) & (offs_n[None, :] < hdim))
 
@@ -815,9 +793,7 @@ def _chunk_state_bwd_db_kernel(
         + (pid_g * (nheads // ngroups) + pid_s * nheads_per_program) * stride_dA_cs_head
     )
     if HAS_DDA_CS:
-        b_ptr += (
-            pid_b * stride_b_batch + pid_c * chunk_size * stride_b_seqlen + pid_g * stride_b_head
-        )
+        b_ptr += pid_b * stride_b_batch + pid_c * chunk_size * stride_b_seqlen + pid_g * stride_b_head
         ddA_cumsum_ptr += (
             pid_b * stride_ddA_cs_batch
             + pid_c * stride_ddA_cs_chunk
@@ -855,12 +831,8 @@ def _chunk_state_bwd_db_kernel(
         seq_idx_last = tl.load(seq_idx_ptr + (chunk_size_limit - 1) * stride_seq_idx_seqlen)
     nheads_iter = min(nheads_per_program, nheads // ngroups - pid_s * nheads_per_program)
     for h in range(nheads_iter):
-        x = tl.load(
-            x_ptrs, mask=(offs_m[:, None] < chunk_size_limit) & (offs_k[None, :] < hdim), other=0.0
-        )
-        dstates = tl.load(
-            dstates_ptrs, mask=(offs_k[:, None] < hdim) & (offs_n[None, :] < dstate), other=0.0
-        )
+        x = tl.load(x_ptrs, mask=(offs_m[:, None] < chunk_size_limit) & (offs_k[None, :] < hdim), other=0.0)
+        dstates = tl.load(dstates_ptrs, mask=(offs_k[:, None] < hdim) & (offs_n[None, :] < dstate), other=0.0)
         dstates = dstates.to(x_ptrs.dtype.element_ty)
         db = tl.dot(x, dstates)
         dA_cs_last = tl.load(dA_cumsum_ptr + (chunk_size - 1) * stride_dA_cs_csize).to(tl.float32)
@@ -871,21 +843,15 @@ def _chunk_state_bwd_db_kernel(
             scale = tl.exp(tl.minimum((dA_cs_last - dA_cs_m), 0.0))
         else:
             # scale = tl.where(seq_idx_m == seq_idx_last, tl.exp(dA_cs_last - dA_cs_m), 0.0)
-            scale = tl.where(
-                seq_idx_m == seq_idx_last, tl.exp(tl.minimum((dA_cs_last - dA_cs_m), 0.0)), 0.0
-            )
+            scale = tl.where(seq_idx_m == seq_idx_last, tl.exp(tl.minimum((dA_cs_last - dA_cs_m), 0.0)), 0.0)
         db *= (scale * dt_m)[:, None]
         if HAS_DDA_CS:
             # This is the gradient wrt (dA_cs_last - dA_cs_m), i.e. the exclusive reverse cumsum
             ddA_cs = tl.sum(db * b, axis=1)
             if DETERMINISTIC_REDUCTION:
-                tl.store(
-                    ddA_cumsum_ptrs + stride_ddA_cs_csize, ddA_cs, mask=offs_m < chunk_size - 1
-                )
+                tl.store(ddA_cumsum_ptrs + stride_ddA_cs_csize, ddA_cs, mask=offs_m < chunk_size - 1)
             else:
-                tl.atomic_add(
-                    ddA_cumsum_ptrs + stride_ddA_cs_csize, ddA_cs, mask=offs_m < chunk_size - 1
-                )
+                tl.atomic_add(ddA_cumsum_ptrs + stride_ddA_cs_csize, ddA_cs, mask=offs_m < chunk_size - 1)
         acc += db
         x_ptrs += stride_x_head
         dstates_ptrs += stride_states_head
@@ -1041,9 +1007,7 @@ def _chunk_state_bwd_ddAcs_stable_kernel(
         + pid_c * chunk_size * stride_b_seqlen
         + (pid_h // nheads_ngroups_ratio) * stride_b_head
     )
-    dstates_ptr += (
-        pid_b * stride_dstates_batch + pid_c * stride_dstates_chunk + pid_h * stride_states_head
-    )
+    dstates_ptr += pid_b * stride_dstates_batch + pid_c * stride_dstates_chunk + pid_h * stride_states_head
     dt_ptr += pid_b * stride_dt_batch + pid_c * stride_dt_chunk + pid_h * stride_dt_head
     ddA_cumsum_ptr += (
         pid_b * stride_ddA_cs_batch
@@ -1051,9 +1015,7 @@ def _chunk_state_bwd_ddAcs_stable_kernel(
         + pid_h * stride_ddA_cs_head
         + pid_n * stride_ddA_tile
     )
-    dA_cumsum_ptr += (
-        pid_b * stride_dA_cs_batch + pid_c * stride_dA_cs_chunk + pid_h * stride_dA_cs_head
-    )
+    dA_cumsum_ptr += pid_b * stride_dA_cs_batch + pid_c * stride_dA_cs_chunk + pid_h * stride_dA_cs_head
     if HAS_SEQ_IDX:
         seq_idx_ptr += pid_b * stride_seq_idx_batch + pid_c * chunk_size * stride_seq_idx_seqlen
 
@@ -1073,9 +1035,7 @@ def _chunk_state_bwd_ddAcs_stable_kernel(
             mask=(offs_m[:, None] < chunk_size_limit) & (offs_k[None, :] < dstate),
             other=0.0,
         )
-        dstates = tl.load(
-            dstates_ptrs, mask=(offs_k[:, None] < dstate) & (offs_n[None, :] < hdim), other=0.0
-        )
+        dstates = tl.load(dstates_ptrs, mask=(offs_k[:, None] < dstate) & (offs_n[None, :] < hdim), other=0.0)
         dstates = dstates.to(b_ptr.dtype.element_ty)
         acc = tl.dot(b, dstates)
     else:
@@ -1099,9 +1059,9 @@ def _chunk_state_bwd_ddAcs_stable_kernel(
     offs_m = pid_m * BLOCK_SIZE_M + tl.arange(0, BLOCK_SIZE_M)
     offs_n = pid_n * BLOCK_SIZE_N + tl.arange(0, BLOCK_SIZE_N)
 
-    dA_cs_m = tl.load(
-        dA_cumsum_ptr + offs_m * stride_dA_cs_csize, mask=offs_m < chunk_size, other=0.0
-    ).to(tl.float32)
+    dA_cs_m = tl.load(dA_cumsum_ptr + offs_m * stride_dA_cs_csize, mask=offs_m < chunk_size, other=0.0).to(
+        tl.float32
+    )
     dA_cs_last = tl.load(dA_cumsum_ptr + (chunk_size - 1) * stride_dA_cs_csize).to(tl.float32)
     if not HAS_SEQ_IDX:
         # scale = tl.exp(dA_cs_last - dA_cs_m)
@@ -1112,15 +1072,13 @@ def _chunk_state_bwd_ddAcs_stable_kernel(
         )
         seq_idx_last = tl.load(seq_idx_ptr + (chunk_size_limit - 1) * stride_seq_idx_seqlen)
         # scale = tl.where(seq_idx_m == seq_idx_last, tl.exp(dA_cs_last - dA_cs_m), 0.0)
-        scale = tl.where(
-            seq_idx_m == seq_idx_last, tl.exp(tl.minimum((dA_cs_last - dA_cs_m), 0.0)), 0.0
-        )
+        scale = tl.where(seq_idx_m == seq_idx_last, tl.exp(tl.minimum((dA_cs_last - dA_cs_m), 0.0)), 0.0)
     acc *= scale[:, None]
 
     x_ptrs = x_ptr + (offs_m[:, None] * stride_x_seqlen + offs_n[None, :] * stride_x_hdim)
-    x = tl.load(
-        x_ptrs, mask=(offs_m[:, None] < chunk_size_limit) & (offs_n[None, :] < hdim), other=0.0
-    ).to(tl.float32)
+    x = tl.load(x_ptrs, mask=(offs_m[:, None] < chunk_size_limit) & (offs_n[None, :] < hdim), other=0.0).to(
+        tl.float32
+    )
     dt_ptrs = dt_ptr + offs_m * stride_dt_csize
     dt_m = tl.load(dt_ptrs, mask=offs_m < chunk_size, other=0.0).to(tl.float32)
     ddt = tl.sum(acc * x, axis=1)
@@ -1254,9 +1212,9 @@ def _chunk_state_varlen_kernel(
     x_ptrs = x_ptr + (offs_m[:, None] * stride_x_hdim + offs_k[None, :] * stride_x_seqlen)
     b_ptrs = b_ptr + (offs_n[None, :] * stride_b_dstate + offs_k[:, None] * stride_b_seqlen)
     dt_ptrs = dt_ptr + offs_k * stride_dt_csize
-    dA_cs_last = tl.load(
-        dA_cumsum_ptr + (end_idx - pid_c * chunk_size - 1) * stride_dA_cs_csize
-    ).to(tl.float32)
+    dA_cs_last = tl.load(dA_cumsum_ptr + (end_idx - pid_c * chunk_size - 1) * stride_dA_cs_csize).to(
+        tl.float32
+    )
     dA_cumsum_ptrs = dA_cumsum_ptr + offs_k * stride_dA_cs_csize
 
     chunk_size_limit = end_idx - pid_c * chunk_size
@@ -1279,9 +1237,7 @@ def _chunk_state_varlen_kernel(
             & (offs_k[:, None] >= start_idx_cur - k),
             other=0.0,
         ).to(tl.float32)
-        dA_cs_k = tl.load(dA_cumsum_ptrs, mask=offs_k < chunk_size_limit - k, other=0.0).to(
-            tl.float32
-        )
+        dA_cs_k = tl.load(dA_cumsum_ptrs, mask=offs_k < chunk_size_limit - k, other=0.0).to(tl.float32)
         dt_k = tl.load(dt_ptrs, mask=offs_k < chunk_size_limit - k, other=0.0).to(tl.float32)
         # scale = tl.where((offs_k >= start_idx_cur - k) & (offs_k < chunk_size_limit - k),
         #                  tl.exp((dA_cs_last - dA_cs_k)) * dt_k, 0.0)
@@ -1301,8 +1257,7 @@ def _chunk_state_varlen_kernel(
     # If the sequence starts after the last chunk idx, we don't need to add the contribution from the last chunk
     if start_idx < pid_c * chunk_size:
         chunk_states_ptrs = chunk_states_ptr + (
-            offs_m[:, None] * stride_chunk_states_hdim
-            + offs_n[None, :] * stride_chunk_states_dstate
+            offs_m[:, None] * stride_chunk_states_hdim + offs_n[None, :] * stride_chunk_states_dstate
         )
         chunk_states = tl.load(
             chunk_states_ptrs, mask=(offs_m[:, None] < hdim) & (offs_n[None, :] < dstate), other=0.0
@@ -1316,25 +1271,19 @@ def _chunk_state_varlen_kernel(
     states_ptr += pid_b * stride_states_batch + pid_h * stride_states_head
     offs_m = pid_m * BLOCK_SIZE_M + tl.arange(0, BLOCK_SIZE_M)
     offs_n = pid_n * BLOCK_SIZE_N + tl.arange(0, BLOCK_SIZE_N)
-    states_ptrs = states_ptr + (
-        offs_m[:, None] * stride_states_hdim + offs_n[None, :] * stride_states_dstate
-    )
+    states_ptrs = states_ptr + (offs_m[:, None] * stride_states_hdim + offs_n[None, :] * stride_states_dstate)
     c_mask = (offs_m[:, None] < hdim) & (offs_n[None, :] < dstate)
     tl.store(states_ptrs, states, mask=c_mask)
 
 
-def _chunk_cumsum_fwd(
-    dt, A, chunk_size, dt_bias=None, dt_softplus=False, dt_limit=(0.0, float("inf"))
-):
+def _chunk_cumsum_fwd(dt, A, chunk_size, dt_bias=None, dt_softplus=False, dt_limit=(0.0, float("inf"))):
     batch, seqlen, nheads = dt.shape
     assert A.shape == (nheads,)
     if dt_bias is not None:
         assert dt_bias.shape == (nheads,)
     nchunks = math.ceil(seqlen / chunk_size)
     dt_out = torch.empty(batch, nheads, nchunks, chunk_size, device=dt.device, dtype=torch.float32)
-    dA_cumsum = torch.empty(
-        batch, nheads, nchunks, chunk_size, device=dt.device, dtype=torch.float32
-    )
+    dA_cumsum = torch.empty(batch, nheads, nchunks, chunk_size, device=dt.device, dtype=torch.float32)
     grid_chunk_cs = lambda META: (batch, nchunks, triton.cdiv(nheads, META["BLOCK_SIZE_H"]))
     with torch.cuda.device(dt.device.index):
         _chunk_cumsum_fwd_kernel[grid_chunk_cs](
@@ -1381,9 +1330,7 @@ def _chunk_cumsum_bwd(
     if dt_bias is not None:
         assert dt_bias.shape == (nheads,)
         if deterministic:
-            ddt_bias_workspace = torch.zeros(
-                batch, nchunks, nheads, device=dt.device, dtype=torch.float32
-            )
+            ddt_bias_workspace = torch.zeros(batch, nchunks, nheads, device=dt.device, dtype=torch.float32)
             ddt_bias = torch.empty_like(dt_bias, dtype=torch.float32)
             stride_ddt_bias_batch = ddt_bias_workspace.stride(0)
             stride_ddt_bias_chunk = ddt_bias_workspace.stride(1)
@@ -1474,9 +1421,7 @@ def _chunk_state_fwd(B, x, dt, dA_cumsum, seq_idx=None, states=None, states_in_f
         assert states.shape == (batch, nchunks, nheads, headdim, dstate)
     else:
         states_dtype = torch.float32 if states_in_fp32 else B.dtype
-        states = torch.empty(
-            (batch, nchunks, nheads, headdim, dstate), device=x.device, dtype=states_dtype
-        )
+        states = torch.empty((batch, nchunks, nheads, headdim, dstate), device=x.device, dtype=states_dtype)
     grid = lambda META: (
         triton.cdiv(headdim, META["BLOCK_SIZE_M"]) * triton.cdiv(dstate, META["BLOCK_SIZE_N"]),
         batch * nchunks,
@@ -1657,9 +1602,7 @@ def _chunk_state_bwd_db(x, dt, dA_cumsum, dstates, seq_idx=None, B=None, ngroups
         stride_ddA_tile = 0
     nheads_ngroups_ratio = nheads // ngroups
     sm_count = torch.cuda.get_device_properties(x.device).multi_processor_count
-    nheads_per_program = max(
-        min(math.ceil(batch * nchunks * nheads / sm_count), nheads_ngroups_ratio), 1
-    )
+    nheads_per_program = max(min(math.ceil(batch * nchunks * nheads / sm_count), nheads_ngroups_ratio), 1)
     nsplits = triton.cdiv(nheads_ngroups_ratio, nheads_per_program)
     dB = torch.empty(batch, seqlen, nsplits, ngroups, dstate, device=x.device, dtype=torch.float32)
     grid_db = lambda META: (
@@ -1817,9 +1760,7 @@ def chunk_state_varlen(B, x, dt, dA_cumsum, cu_seqlens, chunk_states):
     assert dt.shape == (nheads, nchunks, chunk_size)
     assert dA_cumsum.shape == dt.shape
     assert chunk_states.shape == (nchunks, nheads, headdim, dstate)
-    states = torch.empty(
-        batch, nheads, headdim, dstate, dtype=chunk_states.dtype, device=chunk_states.device
-    )
+    states = torch.empty(batch, nheads, headdim, dstate, dtype=chunk_states.dtype, device=chunk_states.device)
     grid = lambda META: (
         triton.cdiv(headdim, META["BLOCK_SIZE_M"]) * triton.cdiv(dstate, META["BLOCK_SIZE_N"]),
         batch,

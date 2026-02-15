@@ -149,9 +149,7 @@ def selective_scan_fn(
     last_state has shape (batch, dim, dstate). Note that the gradient of the last state is
     not considered in the backward pass.
     """
-    return SelectiveScanFn.apply(
-        u, delta, A, B, C, D, z, delta_bias, delta_softplus, return_last_state
-    )
+    return SelectiveScanFn.apply(u, delta, A, B, C, D, z, delta_bias, delta_softplus, return_last_state)
 
 
 def selective_scan_ref(
@@ -274,18 +272,14 @@ class MambaInnerFn(torch.autograd.Function):
             delta_proj_weight = delta_proj_weight.to(dtype=torch.get_autocast_gpu_dtype())
             out_proj_weight = out_proj_weight.to(dtype=torch.get_autocast_gpu_dtype())
             out_proj_bias = (
-                out_proj_bias.to(dtype=torch.get_autocast_gpu_dtype())
-                if out_proj_bias is not None
-                else None
+                out_proj_bias.to(dtype=torch.get_autocast_gpu_dtype()) if out_proj_bias is not None else None
             )
         if xz.stride(-1) != 1:
             xz = xz.contiguous()
         conv1d_weight = rearrange(conv1d_weight, "d 1 w -> d w")
         x, z = xz.chunk(2, dim=1)
         conv1d_bias = conv1d_bias.contiguous() if conv1d_bias is not None else None
-        conv1d_out = causal_conv1d_fwd_function(
-            x, conv1d_weight, conv1d_bias, None, None, None, True
-        )
+        conv1d_out = causal_conv1d_fwd_function(x, conv1d_weight, conv1d_bias, None, None, None, True)
         # We're being very careful here about the layout, to avoid extra transposes.
         # We want delta to have d as the slowest moving dimension
         # and L as the fastest moving dimension, since those are what the ssm_scan kernel expects.
@@ -303,9 +297,7 @@ class MambaInnerFn(torch.autograd.Function):
                 # B = rearrange(B, "(b l) dstate -> b dstate l", l=L).contiguous()
                 B = rearrange(B, "(b l) dstate -> b 1 dstate l", l=L).contiguous()
             else:
-                B = rearrange(
-                    B, "(b l) (dstate two) -> b 1 dstate (l two)", l=L, two=2
-                ).contiguous()
+                B = rearrange(B, "(b l) (dstate two) -> b 1 dstate (l two)", l=L, two=2).contiguous()
         else:
             if B.stride(-1) != 1:
                 B = B.contiguous()
@@ -317,9 +309,7 @@ class MambaInnerFn(torch.autograd.Function):
                 # C = rearrange(C, "(b l) dstate -> b dstate l", l=L).contiguous()
                 C = rearrange(C, "(b l) dstate -> b 1 dstate l", l=L).contiguous()
             else:
-                C = rearrange(
-                    C, "(b l) (dstate two) -> b 1 dstate (l two)", l=L, two=2
-                ).contiguous()
+                C = rearrange(C, "(b l) (dstate two) -> b 1 dstate (l two)", l=L, two=2).contiguous()
         else:
             if C.stride(-1) != 1:
                 C = C.contiguous()
@@ -409,12 +399,8 @@ class MambaInnerFn(torch.autograd.Function):
         if dout.stride(-1) != 1:
             dout = dout.contiguous()
         if ctx.checkpoint_lvl == 1:
-            conv1d_out = causal_conv1d_fwd_function(
-                x, conv1d_weight, conv1d_bias, None, None, None, True
-            )
-            delta = rearrange(
-                delta_proj_weight @ x_dbl[:, :delta_rank].t(), "d (b l) -> b d l", l=L
-            )
+            conv1d_out = causal_conv1d_fwd_function(x, conv1d_weight, conv1d_bias, None, None, None, True)
+            delta = rearrange(delta_proj_weight @ x_dbl[:, :delta_rank].t(), "d (b l) -> b d l", l=L)
             if dt_rms_weight is not None:
                 delta = rearrange(delta, "b d l -> (b l) d", l=L).contiguous()
                 delta = rms_norm_forward(delta, ctx.dt_rms_weight, None, ctx.b_c_dt_rms_eps)
@@ -478,9 +464,7 @@ class MambaInnerFn(torch.autograd.Function):
         ddelta_proj_weight = torch.einsum("dB,Br->dr", ddelta, x_dbl[:, :delta_rank])
         dx_dbl[:, :delta_rank] = torch.einsum("dB,dr->Br", ddelta, delta_proj_weight)
         dconv1d_out = rearrange(dconv1d_out, "b d l -> d (b l)")
-        dx_proj_weight = torch.einsum(
-            "Br,Bd->rd", dx_dbl, rearrange(conv1d_out, "b d l -> (b l) d")
-        )
+        dx_proj_weight = torch.einsum("Br,Bd->rd", dx_dbl, rearrange(conv1d_out, "b d l -> (b l) d"))
         dconv1d_out = torch.addmm(dconv1d_out, x_proj_weight.t(), dx_dbl.t(), out=dconv1d_out)
         dconv1d_out = rearrange(dconv1d_out, "d (b l) -> b d l", b=x.shape[0], l=x.shape[-1])
         # The kernel supports passing in a pre-allocated dx (e.g., in case we want to fuse the
@@ -578,16 +562,12 @@ def mamba_inner_ref(
     C_proj_bias=None,
     delta_softplus=True,
 ):
-    assert causal_conv1d_fn is not None, (
-        "causal_conv1d_fn is not available. Please install causal-conv1d."
-    )
+    assert causal_conv1d_fn is not None, "causal_conv1d_fn is not available. Please install causal-conv1d."
     L = xz.shape[-1]
     delta_rank = delta_proj_weight.shape[1]
     d_state = A.shape[-1] * (1 if not A.is_complex() else 2)
     x, z = xz.chunk(2, dim=1)
-    x = causal_conv1d_fn(
-        x, rearrange(conv1d_weight, "d 1 w -> d w"), conv1d_bias, activation="silu"
-    )
+    x = causal_conv1d_fn(x, rearrange(conv1d_weight, "d 1 w -> d w"), conv1d_bias, activation="silu")
     # We're being very careful here about the layout, to avoid extra transposes.
     # We want delta to have d as the slowest moving dimension
     # and L as the fastest moving dimension, since those are what the ssm_scan kernel expects.

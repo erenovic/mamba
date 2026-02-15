@@ -49,26 +49,18 @@ def make_tensors(
         "B": torch.randn(batch, seqlen, ngroups, dstate, device=device, dtype=dtype),
         "C": torch.randn(batch, seqlen, ngroups, dstate, device=device, dtype=dtype),
         "dt": torch.randn(batch, nheads, nchunks, chunk_size, device=device, dtype=torch.float32),
-        "dA_cumsum": torch.randn(
-            batch, nheads, nchunks, chunk_size, device=device, dtype=torch.float32
-        ),
-        "dstates": torch.randn(
-            batch, nchunks, nheads, headdim, dstate, device=device, dtype=torch.float32
-        ),
+        "dA_cumsum": torch.randn(batch, nheads, nchunks, chunk_size, device=device, dtype=torch.float32),
+        "dstates": torch.randn(batch, nchunks, nheads, headdim, dstate, device=device, dtype=torch.float32),
         "dout": torch.randn(batch, seqlen, nheads, headdim, device=device, dtype=dtype),
         "ddA": torch.randn(batch, nheads, nchunks, chunk_size, device=device, dtype=torch.float32),
-        "ddt_out": torch.randn(
-            batch, nheads, nchunks, chunk_size, device=device, dtype=torch.float32
-        ),
+        "ddt_out": torch.randn(batch, nheads, nchunks, chunk_size, device=device, dtype=torch.float32),
         "dt_raw": torch.randn(batch, seqlen, nheads, device=device, dtype=dtype),
         "A": torch.randn(nheads, device=device, dtype=torch.float32) * -1,
         "dt_bias": torch.randn(nheads, device=device, dtype=torch.float32),
         "prev_states": torch.randn(
             batch, nchunks, nheads, headdim, dstate, device=device, dtype=torch.float32
         ),
-        "cb": torch.randn(
-            batch, nchunks, ngroups, chunk_size, chunk_size, device=device, dtype=dtype
-        ),
+        "cb": torch.randn(batch, nchunks, ngroups, chunk_size, chunk_size, device=device, dtype=dtype),
     }
 
 
@@ -106,9 +98,7 @@ def get_benchmarks(t: dict[str, torch.Tensor], *, ngroups: int):
         ),
         (
             "chunk_scan_bwd_dC",
-            lambda: _chunk_scan_bwd_dC(
-                t["prev_states"], t["dA_cumsum"], dout, C=C, ngroups=ngroups
-            ),
+            lambda: _chunk_scan_bwd_dC(t["prev_states"], t["dA_cumsum"], dout, C=C, ngroups=ngroups),
         ),
         (
             "chunk_scan_bwd_dx",
@@ -116,9 +106,7 @@ def get_benchmarks(t: dict[str, torch.Tensor], *, ngroups: int):
         ),
         (
             "combined_bwd_dx",
-            lambda: _chunk_scan_chunk_state_bwd_dx(
-                x, t["dt"], t["dA_cumsum"], B, t["cb"], dout, dstates
-            ),
+            lambda: _chunk_scan_chunk_state_bwd_dx(x, t["dt"], t["dA_cumsum"], B, t["cb"], dout, dstates),
         ),
     ]
 
@@ -160,9 +148,7 @@ def main() -> None:
     benches = get_benchmarks(tensors, ngroups=p["ngroups"])
 
     print(f"GPU: {torch.cuda.get_device_name(0)}")
-    print(
-        f"preset={args.preset} batch={args.batch} seqlen={args.seqlen} chunk_size={args.chunk_size}"
-    )
+    print(f"preset={args.preset} batch={args.batch} seqlen={args.seqlen} chunk_size={args.chunk_size}")
     print(f"{'kernel':<20} {'ms':>9} {'det_ms':>9} {'ms_%':>6} {'MB':>9} {'det_MB':>9} {'MB_%':>6}")
 
     rows = []

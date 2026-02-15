@@ -260,9 +260,7 @@ def _bmm_chunk_bwd_kernel(
     offs_m = pid_m * BLOCK_SIZE_M + tl.arange(0, BLOCK_SIZE_M)
     offs_n = pid_n * BLOCK_SIZE_N + tl.arange(0, BLOCK_SIZE_N)
     offs_cs = tl.arange(0, BLOCK_SIZE_CS)
-    dout_ptrs = dout_ptr + (
-        offs_m[:, None] * stride_dout_csize_n + offs_cs[None, :] * stride_dout_csize_m
-    )
+    dout_ptrs = dout_ptr + (offs_m[:, None] * stride_dout_csize_n + offs_cs[None, :] * stride_dout_csize_m)
     a_ptrs = a_ptr + (offs_cs[:, None] * stride_a_seqlen + offs_n[None, :] * stride_ak)
     chunk_size_limit = min(chunk_size, seqlen - pid_c * chunk_size)
 
@@ -270,8 +268,7 @@ def _bmm_chunk_bwd_kernel(
     for cs in range(0, tl.cdiv(chunk_size_limit, BLOCK_SIZE_CS)):
         dout = tl.load(
             dout_ptrs,
-            mask=(offs_m[:, None] < chunk_size)
-            & (offs_cs[None, :] < chunk_size_limit - cs * BLOCK_SIZE_CS),
+            mask=(offs_m[:, None] < chunk_size) & (offs_cs[None, :] < chunk_size_limit - cs * BLOCK_SIZE_CS),
             other=0.0,
         ).to(dot_dtype)
         a = tl.load(
@@ -286,21 +283,15 @@ def _bmm_chunk_bwd_kernel(
     offs_m = pid_m * BLOCK_SIZE_M + tl.arange(0, BLOCK_SIZE_M)
     offs_n = pid_n * BLOCK_SIZE_N + tl.arange(0, BLOCK_SIZE_N)
     if HAS_RESIDUAL:
-        res_ptr += (
-            pid_b * stride_res_batch
-            + pid_c * chunk_size * stride_res_seqlen
-            + pid_h * stride_res_head
-        )
+        res_ptr += pid_b * stride_res_batch + pid_c * chunk_size * stride_res_seqlen + pid_h * stride_res_head
         res_ptrs = res_ptr + (offs_m[:, None] * stride_res_seqlen + offs_n[None, :] * stride_res_k)
-        res = tl.load(
-            res_ptrs, mask=(offs_m[:, None] < chunk_size_limit) & (offs_n[None, :] < K)
-        ).to(tl.float32)
+        res = tl.load(res_ptrs, mask=(offs_m[:, None] < chunk_size_limit) & (offs_n[None, :] < K)).to(
+            tl.float32
+        )
         acc += res
     db = acc.to(db_ptr.dtype.element_ty)
 
-    db_ptr += (
-        pid_b * stride_db_batch + pid_c * chunk_size * stride_db_seqlen + pid_h * stride_db_head
-    )
+    db_ptr += pid_b * stride_db_batch + pid_c * chunk_size * stride_db_seqlen + pid_h * stride_db_head
     db_ptrs = db_ptr + (offs_m[:, None] * stride_db_seqlen + offs_n[None, :] * stride_db_k)
     tl.store(db_ptrs, db, mask=(offs_m[:, None] < chunk_size_limit) & (offs_n[None, :] < K))
 
@@ -345,8 +336,7 @@ def _bmm_chunk_fwd(a, b, chunk_size, seq_idx=None, causal=False, output_dtype=No
         else (tl.float16 if a.dtype == torch.float16 or b.dtype == torch.float16 else tl.float32)
     )
     grid = lambda META: (
-        triton.cdiv(chunk_size, META["BLOCK_SIZE_M"])
-        * triton.cdiv(chunk_size, META["BLOCK_SIZE_N"]),
+        triton.cdiv(chunk_size, META["BLOCK_SIZE_M"]) * triton.cdiv(chunk_size, META["BLOCK_SIZE_N"]),
         batch,
         nchunks if not has_groups else nchunks * ngroups,
     )
@@ -405,9 +395,7 @@ def _bmm_chunk_bwd(a, dout, residual=None, out=None):
     if dout.stride(-1) != 1 and dout.stride(-2) != 1:
         dout = dout.contiguous()
     if residual is not None:
-        assert (
-            residual.shape == (batch, seqlen, k) if not has_groups else (batch, seqlen, ngroups, k)
-        )
+        assert residual.shape == (batch, seqlen, k) if not has_groups else (batch, seqlen, ngroups, k)
         if residual.stride(-1) != 1 and residual.stride(1) != 1:
             residual = residual.contiguous()
     # Allocates output.

@@ -176,23 +176,14 @@ def _state_passing_bwd_kernel(
     pid_h = tl.program_id(axis=2)
     pid_m = tl.program_id(axis=0)
     dstates_ptr += (
-        pid_b * stride_dstates_batch
-        + pid_h * stride_dstates_head
-        + (nchunks - 1) * stride_dstates_chunk
+        pid_b * stride_dstates_batch + pid_h * stride_dstates_head + (nchunks - 1) * stride_dstates_chunk
     )
-    dA_cs_ptr += (
-        pid_b * stride_dA_cs_batch + pid_h * stride_dA_cs_head + (nchunks - 1) * stride_dA_cs_chunk
-    )
+    dA_cs_ptr += pid_b * stride_dA_cs_batch + pid_h * stride_dA_cs_head + (nchunks - 1) * stride_dA_cs_chunk
     ddA_cs_ptr += (
-        pid_b * stride_ddA_cs_batch
-        + pid_h * stride_ddA_cs_head
-        + (nchunks - 1) * stride_ddA_cs_chunk
-        + pid_m
+        pid_b * stride_ddA_cs_batch + pid_h * stride_ddA_cs_head + (nchunks - 1) * stride_ddA_cs_chunk + pid_m
     )
     out_ptr += pid_b * stride_out_batch + pid_h * stride_out_head + (nchunks - 1) * stride_out_chunk
-    dout_ptr += (
-        pid_b * stride_dout_batch + pid_h * stride_dout_head + (nchunks - 1) * stride_dout_chunk
-    )
+    dout_ptr += pid_b * stride_dout_batch + pid_h * stride_dout_head + (nchunks - 1) * stride_dout_chunk
     if CONVERT_STATES:
         states_converted_ptr += (
             pid_b * stride_out_batch + pid_h * stride_out_head + (nchunks - 1) * stride_out_chunk
@@ -337,9 +328,7 @@ def _state_passing_bwd(
         assert chunk_size is not None
         seqlen = seq_idx.shape[-1]
         assert seq_idx.shape == (batch, seqlen)
-    dstates = torch.empty_like(
-        dout, dtype=dstates_dtype if dstates_dtype is not None else dout.dtype
-    )
+    dstates = torch.empty_like(dout, dtype=dstates_dtype if dstates_dtype is not None else dout.dtype)
     if states_dtype is not None and states_dtype != states.dtype:
         states_converted = torch.empty_like(
             states, dtype=dstates_dtype if dstates_dtype is not None else dout.dtype
@@ -410,9 +399,7 @@ def _state_passing_bwd(
         )
     BLOCK_SIZE_actual = _state_passing_bwd_kernel.best_config.kwargs["BLOCK_SIZE"]
     n_valid_blocks = (dim + BLOCK_SIZE_actual - 1) // BLOCK_SIZE_actual
-    ddA_chunk_cumsum = (
-        ddA_chunk_cumsum[..., :n_valid_blocks].sum(dim=-1).to(dtype=dA_chunk_cumsum.dtype)
-    )
+    ddA_chunk_cumsum = ddA_chunk_cumsum[..., :n_valid_blocks].sum(dim=-1).to(dtype=dA_chunk_cumsum.dtype)
     if states_dtype is not None and states_dtype == states.dtype:
         states_converted = states
     return (
@@ -486,9 +473,7 @@ def state_passing_ref(states, dA_chunk_cumsum, initial_states=None):
     dt_chunk_segment_sum = dA_chunk_cumsum[:, :, :, None] - dA_chunk_cumsum[:, :, None, :]
     # (batch, nheads, nchunks, nchunks)
     decay_chunk = torch.exp(dt_chunk_segment_sum)
-    causal_mask = torch.tril(
-        torch.ones(nchunks, nchunks, device=states.device, dtype=bool), diagonal=0
-    )
+    causal_mask = torch.tril(torch.ones(nchunks, nchunks, device=states.device, dtype=bool), diagonal=0)
     decay_chunk = decay_chunk.masked_fill(~causal_mask, 0)
     out = torch.einsum("bhzc,bchd->bzhd", decay_chunk.to(dtype=states.dtype), states)
     return out[:, :-1], out[:, -1]
